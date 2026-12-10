@@ -1,9 +1,15 @@
-use dialoguer::{Confirm, MultiSelect};
+use dialoguer::{MultiSelect, Select};
 use owo_colors::OwoColorize;
 use serde_json::Value;
 use std::env;
 use std::path::Path;
 use std::process::Command;
+
+enum Action {
+    Reset,
+    Delete,
+    Cancel,
+}
 
 struct SimCleanerCLI {
     devices: Vec<Device>,
@@ -28,12 +34,25 @@ impl SimCleanerCLI {
         cli.navigate_to_device_directory();
         cli.get_device_data();
         cli.get_target_devices();
-        println!("\nDeleting device data:");
-        cli.delete_device_data();
-        if cli.recreate_devices_prompt() {
-            println!("Recreating following devices:");
-            cli.recreate_devices();
+        cli.print_selected_devices();
+
+        match cli.prompt_action() {
+            Some(Action::Reset) => {
+                println!("\nDeleting device data:");
+                cli.delete_device_data();
+                println!("Recreating following devices:");
+                cli.recreate_devices();
+            }
+            Some(Action::Delete) => {
+                println!("\nDeleting device data:");
+                cli.delete_device_data();
+            }
+            Some(Action::Cancel) | None => {
+                println!("Cancelled.");
+                std::process::exit(0);
+            }
         }
+
         println!("Device data cleared. \nNew devices state:\n");
         cli.get_device_data();
         cli.list_devices();
@@ -117,6 +136,7 @@ impl SimCleanerCLI {
                     .map(|(name, _)| name.as_str())
                     .collect::<Vec<_>>(),
             )
+            .report(false)
             .interact_opt()
             .unwrap();
 
@@ -134,11 +154,40 @@ impl SimCleanerCLI {
         }
     }
 
-    fn recreate_devices_prompt(&self) -> bool {
-        Confirm::new()
-            .with_prompt("Would you like to recreate these devices?\nThis will restore them to their default state.")
-            .interact()
-            .unwrap()
+    fn print_selected_devices(&self) {
+        println!("\nSelected {} device(s):", self.victims.len());
+        for &index in &self.victims {
+            println!(
+                "  • {:<30} {:<15} {}",
+                self.devices[index].name,
+                self.parse_runtime(index),
+                self.devices[index].state,
+            );
+        }
+        println!();
+    }
+
+    fn prompt_action(&self) -> Option<Action> {
+        let options = [
+            "Reset to default (delete & recreate)",
+            "Delete permanently",
+            "Cancel",
+        ];
+        let selection = Select::new()
+            .with_prompt(format!(
+                "Action for {} selected device(s)",
+                self.victims.len()
+            ))
+            .items(&options)
+            .default(0)
+            .interact_opt()
+            .unwrap();
+
+        selection.map(|idx| match idx {
+            0 => Action::Reset,
+            1 => Action::Delete,
+            _ => Action::Cancel,
+        })
     }
 
     fn recreate_devices(&self) {
