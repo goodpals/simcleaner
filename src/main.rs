@@ -181,12 +181,19 @@ impl SimCleanerCLI {
             let output = Command::new("du")
                 .arg("-sh")
                 .arg(udid)
-                .arg("|")
-                .arg("cut")
-                .arg("-f1")
                 .output()
                 .expect("Failed to execute command");
-            String::from_utf8_lossy(&output.stdout).trim().to_string()
+
+            if !output.status.success() {
+                let err = String::from_utf8_lossy(&output.stderr);
+                return format!("Error: {}", err.trim());
+            }
+
+            String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .next()
+                .unwrap_or("Unknown")
+                .to_string()
         } else {
             "Directory not found".to_string()
         }
