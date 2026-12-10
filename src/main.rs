@@ -36,27 +36,58 @@ impl SimCleanerCLI {
         cli.get_target_devices();
         cli.print_selected_devices();
 
-        match cli.prompt_action() {
+        let all_ok = match cli.prompt_action() {
             Some(Action::Reset) => {
                 println!("\nDeleting device data:");
-                cli.delete_device_data();
-                println!("Recreating following devices:");
-                cli.recreate_devices();
+                let (deleted, delete_ok) = cli.delete_device_data();
+                if deleted.is_empty() {
+                    println!("No devices were deleted; skipping recreate.");
+                    false
+                } else {
+                    println!("Recreating following devices:");
+                    let recreate_ok = cli.recreate_devices(&deleted);
+                    delete_ok && recreate_ok
+                }
             }
             Some(Action::Delete) => {
                 println!("\nDeleting device data:");
-                cli.delete_device_data();
+                let (_, delete_ok) = cli.delete_device_data();
+                delete_ok
             }
             Some(Action::Cancel) | None => {
                 println!("Cancelled.");
                 std::process::exit(0);
             }
-        }
+        };
 
-        println!("Device data cleared. \nNew devices state:\n");
+        if all_ok {
+            println!("Device data cleared.\nNew devices state:\n");
+        } else {
+            println!("\nFinished with errors.\nNew devices state:\n");
+        }
         cli.get_device_data();
         cli.list_devices();
         cli
+    }
+
+    fn run_simctl(args: &[&str]) -> Result<Vec<u8>, String> {
+        let output = Command::new("xcrun")
+            .arg("simctl")
+            .args(args)
+            .output()
+            .map_err(|e| format!("Failed to execute `xcrun simctl`: {e}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let msg = if stderr.is_empty() {
+                format!("`xcrun simctl` exited with status {}", output.status)
+            } else {
+                stderr
+            };
+            return Err(msg);
+        }
+
+        Ok(output.stdout)
     }
 
     fn navigate_to_device_directory(&self) {
@@ -69,14 +100,11 @@ impl SimCleanerCLI {
     }
 
     fn get_device_data(&mut self) {
-        let output = Command::new("xcrun")
-            .arg("simctl")
-            .arg("list")
-            .arg("devices")
-            .arg("--json")
-            .output()
-            .expect("Failed to execute command");
-        let devices_json: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let stdout = Self::run_simctl(&["list", "devices", "--json"]).unwrap_or_else(|err| {
+            eprintln!("{} {}", "Error:".red(), err);
+            std::process::exit(1);
+        });
+        let devices_json: Value = serde_json::from_slice(&stdout).unwrap();
         self.devices = devices_json["devices"]
             .as_object()
             .unwrap()
@@ -190,39 +218,37 @@ impl SimCleanerCLI {
         })
     }
 
-    fn recreate_devices(&self) {
+    fn recreate_devices(&self, targets: &[usize]) -> bool {
         self.navigate_to_device_directory();
-        for &index in &self.victims {
-            println!(
-                "  {} [{}]...",
-                self.devices[index].name,
-                self.parse_runtime(index)
-            );
-            Command::new("xcrun")
-                .arg("simctl")
-                .arg("create")
-                .arg(&self.devices[index].name)
-                .arg(&self.devices[index].device_type)
-                .arg(&self.devices[index].runtime)
-                .output()
-                .expect("Failed to execute command");
+        let mut all_ok = true;
+        for &index in targets {
+            let device = &self.devices[index];
+            println!("  {} [{}]...", device.name, self.parse_runtime(index));
+            if let Err(err) =
+                Self::run_simctl(&["create", &device.name, &device.device_type, &device.runtime])
+            {
+                eprintln!("    {} {}", "Error:".red(), err);
+                all_ok = false;
+            }
         }
+        all_ok
     }
 
-    fn delete_device_data(&self) {
+    fn delete_device_data(&self) -> (Vec<usize>, bool) {
+        let mut deleted = Vec::new();
+        let mut all_ok = true;
         for &index in &self.victims {
-            println!(
-                "  {} [{}]...",
-                self.devices[index].name,
-                self.parse_runtime(index)
-            );
-            Command::new("xcrun")
-                .arg("simctl")
-                .arg("delete")
-                .arg(&self.devices[index].udid)
-                .output()
-                .expect("Failed to execute command");
+            let device = &self.devices[index];
+            println!("  {} [{}]...", device.name, self.parse_runtime(index));
+            match Self::run_simctl(&["delete", &device.udid]) {
+                Ok(_) => deleted.push(index),
+                Err(err) => {
+                    eprintln!("    {} {}", "Error:".red(), err);
+                    all_ok = false;
+                }
+            }
         }
+        (deleted, all_ok)
     }
 
     fn get_device_image_size(&self, udid: &str) -> String {
