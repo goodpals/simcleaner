@@ -1,6 +1,6 @@
 use crate::models::{Action, Device};
 use crate::simctl;
-use dialoguer::{MultiSelect, Select};
+use dialoguer::{Confirm, MultiSelect, Select};
 use owo_colors::OwoColorize;
 use std::error::Error;
 use std::path::Path;
@@ -14,10 +14,10 @@ pub fn select_devices(
         .map(|device| {
             let size = simctl::get_device_size(devices_dir, &device.udid);
             format!(
-                "{:<30} {:<15} {:<10} {}",
+                "{:<30} {:<15} {:<12} {}",
                 device.name,
                 device.short_runtime(),
-                device.state,
+                device.display_state(),
                 size
             )
         })
@@ -44,7 +44,7 @@ pub fn print_selected_devices(devices: &[Device], selected: &[usize]) {
             "  • {:<30} {:<15} {}",
             device.name,
             device.short_runtime(),
-            device.state,
+            device.display_state(),
         );
     }
     println!();
@@ -52,7 +52,7 @@ pub fn print_selected_devices(devices: &[Device], selected: &[usize]) {
 
 pub fn prompt_action(count: usize) -> Result<Action, Box<dyn Error>> {
     let options = [
-        "Reset to default (delete & recreate)",
+        "Reset to default (erase)",
         "Delete permanently",
         "Cancel",
     ];
@@ -69,13 +69,36 @@ pub fn prompt_action(count: usize) -> Result<Action, Box<dyn Error>> {
     })
 }
 
+pub fn prompt_prune_unavailable(count: usize) -> Result<bool, Box<dyn Error>> {
+    let confirmed = Confirm::new()
+        .with_prompt(format!(
+            "Found {count} unavailable device(s) from removed runtimes. Delete them now?"
+        ))
+        .default(true)
+        .interact_opt()?;
+
+    Ok(confirmed.unwrap_or(false))
+}
+
+pub fn prompt_shutdown_booted(count: usize) -> Result<bool, Box<dyn Error>> {
+    let confirmed = Confirm::new()
+        .with_prompt(format!(
+            "{count} selected device(s) are Booted. Shut them down first?"
+        ))
+        .default(true)
+        .interact_opt()?;
+
+    Ok(confirmed.unwrap_or(false))
+}
+
 pub fn print_devices(devices: &[Device], devices_dir: &Path) {
     for device in devices {
         let size = simctl::get_device_size(devices_dir, &device.udid);
         println!(
-            "{:<30} {:<15} {}",
+            "{:<30} {:<15} {:<12} {}",
             device.name,
             device.short_runtime(),
+            device.display_state(),
             size
         );
     }

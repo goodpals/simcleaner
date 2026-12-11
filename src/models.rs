@@ -12,8 +12,6 @@ pub struct RawDevice {
     pub name: String,
     pub state: String,
     pub udid: String,
-    #[serde(default)]
-    pub device_type_identifier: String,
     #[serde(default = "default_true")]
     pub is_available: bool,
 }
@@ -27,7 +25,6 @@ pub struct Device {
     pub name: String,
     pub state: String,
     pub udid: String,
-    pub device_type: String,
     pub runtime: String,
     pub is_available: bool,
 }
@@ -35,6 +32,18 @@ pub struct Device {
 impl Device {
     pub fn short_runtime(&self) -> &str {
         self.runtime.rsplit('.').next().unwrap_or(&self.runtime)
+    }
+
+    pub fn is_booted(&self) -> bool {
+        self.state == "Booted"
+    }
+
+    pub fn display_state(&self) -> &str {
+        if self.is_available {
+            &self.state
+        } else {
+            "Unavailable"
+        }
     }
 }
 
@@ -49,26 +58,39 @@ pub enum Action {
 mod tests {
     use super::*;
 
-    fn sample_device(runtime: &str) -> Device {
+    fn sample_device(runtime: &str, state: &str, is_available: bool) -> Device {
         Device {
             name: "iPhone 17".to_string(),
-            state: "Shutdown".to_string(),
+            state: state.to_string(),
             udid: "ABC-123".to_string(),
-            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-17".to_string(),
             runtime: runtime.to_string(),
-            is_available: true,
+            is_available,
         }
     }
 
     #[test]
     fn short_runtime_strips_prefix() {
-        let dev = sample_device("com.apple.CoreSimulator.SimRuntime.iOS-27-0");
+        let dev = sample_device("com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", true);
         assert_eq!(dev.short_runtime(), "iOS-27-0");
     }
 
     #[test]
     fn short_runtime_handles_plain_name() {
-        let dev = sample_device("iOS-27-0");
+        let dev = sample_device("iOS-27-0", "Shutdown", true);
         assert_eq!(dev.short_runtime(), "iOS-27-0");
+    }
+
+    #[test]
+    fn is_booted_checks_state() {
+        assert!(sample_device("iOS-27-0", "Booted", true).is_booted());
+        assert!(!sample_device("iOS-27-0", "Shutdown", true).is_booted());
+    }
+
+    #[test]
+    fn display_state_prefers_unavailable() {
+        let avail = sample_device("iOS-27-0", "Shutdown", true);
+        let unavail = sample_device("iOS-16-0", "Shutdown", false);
+        assert_eq!(avail.display_state(), "Shutdown");
+        assert_eq!(unavail.display_state(), "Unavailable");
     }
 }

@@ -13,18 +13,20 @@ pub fn list_devices() -> Result<Vec<Device>, Box<dyn Error>> {
     Ok(parse_devices_json(&stdout)?)
 }
 
+pub fn erase_device(udid: &str) -> Result<(), String> {
+    run_simctl(&["erase", udid]).map(|_| ())
+}
+
 pub fn delete_device(udid: &str) -> Result<(), String> {
     run_simctl(&["delete", udid]).map(|_| ())
 }
 
-pub fn create_device(device: &Device) -> Result<(), String> {
-    run_simctl(&[
-        "create",
-        &device.name,
-        &device.device_type,
-        &device.runtime,
-    ])
-    .map(|_| ())
+pub fn shutdown_device(udid: &str) -> Result<(), String> {
+    run_simctl(&["shutdown", udid]).map(|_| ())
+}
+
+pub fn delete_unavailable() -> Result<(), String> {
+    run_simctl(&["delete", "unavailable"]).map(|_| ())
 }
 
 pub fn get_device_size(devices_dir: &Path, udid: &str) -> String {
@@ -56,7 +58,6 @@ pub fn parse_devices_json(bytes: &[u8]) -> Result<Vec<Device>, serde_json::Error
                 name: raw.name,
                 state: raw.state,
                 udid: raw.udid,
-                device_type: raw.device_type_identifier,
                 runtime: runtime.clone(),
                 is_available: raw.is_available,
             })
@@ -125,10 +126,11 @@ mod tests {
         assert_eq!(devices[0].name, "iPhone 16 Pro");
         assert_eq!(devices[0].udid, "UDID-1");
         assert_eq!(devices[0].short_runtime(), "iOS-18-0");
+        assert_eq!(devices[0].display_state(), "Shutdown");
         assert!(devices[0].is_available);
 
         assert_eq!(devices[1].name, "Legacy Device");
-        assert_eq!(devices[1].device_type, "");
+        assert_eq!(devices[1].display_state(), "Unavailable");
         assert!(!devices[1].is_available);
     }
 
