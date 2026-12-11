@@ -98,7 +98,9 @@ fn run_runtimes() -> Result<(), Box<dyn Error>> {
     if deletable.is_empty() {
         println!("No deletable simulator runtimes found.");
         if bundled_count > 0 {
-            println!("({bundled_count} bundled/non-deletable runtime(s) cannot be deleted via simctl)");
+            println!(
+                "({bundled_count} bundled/non-deletable runtime(s) cannot be deleted via simctl)"
+            );
         }
         return Ok(());
     }

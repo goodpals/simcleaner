@@ -66,11 +66,7 @@ pub fn print_selected_devices(devices: &[Device], selected: &[usize]) {
 }
 
 pub fn prompt_action(count: usize) -> Result<Action, Box<dyn Error>> {
-    let options = [
-        "Reset to default (erase)",
-        "Delete permanently",
-        "Cancel",
-    ];
+    let options = ["Reset to default (erase)", "Delete permanently", "Cancel"];
     let selection = Select::new()
         .with_prompt(format!("Action for {count} selected device(s)"))
         .items(options)

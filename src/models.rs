@@ -181,7 +181,11 @@ mod tests {
 
     #[test]
     fn short_runtime_strips_prefix() {
-        let dev = sample_device("com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", true);
+        let dev = sample_device(
+            "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
+            "Shutdown",
+            true,
+        );
         assert_eq!(dev.short_runtime(), "iOS-27-0");
     }
 
