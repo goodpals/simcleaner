@@ -1,9 +1,7 @@
-use crate::models::{Action, Device, Mode, Runtime, format_bytes};
-use crate::simctl;
+use crate::models::{Action, DeviceEntry, DeviceSize, Mode, Runtime, format_bytes};
 use dialoguer::{Confirm, MultiSelect, Select};
 use owo_colors::OwoColorize;
 use std::error::Error;
-use std::path::Path;
 
 // gigabyte in bytes
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -23,17 +21,8 @@ pub fn prompt_mode() -> Result<Option<Mode>, Box<dyn Error>> {
     })
 }
 
-pub fn select_devices(
-    devices: &[Device],
-    devices_dir: &Path,
-) -> Result<Option<Vec<usize>>, Box<dyn Error>> {
-    let choices: Vec<String> = devices
-        .iter()
-        .map(|device| {
-            let size = simctl::get_device_size(devices_dir, &device.udid);
-            format_device_row(device, &size)
-        })
-        .collect();
+pub fn select_devices(entries: &[DeviceEntry]) -> Result<Option<Vec<usize>>, Box<dyn Error>> {
+    let choices: Vec<String> = entries.iter().map(format_device_row).collect();
 
     let selection = MultiSelect::new()
         .with_prompt(
@@ -48,10 +37,10 @@ pub fn select_devices(
     Ok(selection.filter(|sel| !sel.is_empty()))
 }
 
-pub fn print_selected_devices(devices: &[Device], selected: &[usize]) {
+pub fn print_selected_devices(entries: &[DeviceEntry], selected: &[usize]) {
     println!("\nSelected {} device(s):", selected.len());
     for &index in selected {
-        let device = &devices[index];
+        let device = &entries[index].device;
         println!(
             "  • {:<30} {} {}",
             device.name,
@@ -99,10 +88,9 @@ pub fn prompt_shutdown_booted(count: usize) -> Result<bool, Box<dyn Error>> {
     Ok(confirmed.unwrap_or(false))
 }
 
-pub fn print_devices(devices: &[Device], devices_dir: &Path) {
-    for device in devices {
-        let size = simctl::get_device_size(devices_dir, &device.udid);
-        println!("{}", format_device_row(device, &size));
+pub fn print_devices(entries: &[DeviceEntry]) {
+    for entry in entries {
+        println!("{}", format_device_row(entry));
     }
 }
 
@@ -184,13 +172,14 @@ pub fn print_runtimes(runtimes: &[Runtime]) {
     }
 }
 
-fn format_device_row(device: &Device, size: &str) -> String {
+fn format_device_row(entry: &DeviceEntry) -> String {
+    let device = &entry.device;
     format!(
         "{:<30} {} {} {}",
         device.name,
         format!("{:<15}", device.short_runtime()).cyan(),
         colour_device_state(device.display_state(), 12),
-        colour_size_str(size),
+        colour_device_size(&entry.size),
     )
 }
 
@@ -226,15 +215,18 @@ fn colour_device_state(state: &str, width: usize) -> String {
     }
 }
 
-fn colour_size_str(size: &str) -> String {
-    if size.starts_with("Error:") {
-        size.red().to_string()
-    } else if size == "Directory not found" {
-        size.dimmed().to_string()
-    } else if size.ends_with('G') || size.ends_with('T') {
-        size.yellow().to_string()
-    } else {
-        size.to_string()
+fn colour_device_size(size: &DeviceSize) -> String {
+    match size {
+        DeviceSize::Bytes(bytes) => {
+            let formatted = format_bytes(*bytes);
+            if *bytes >= GIB {
+                formatted.yellow().to_string()
+            } else {
+                formatted
+            }
+        }
+        DeviceSize::Missing => "Directory not found".dimmed().to_string(),
+        DeviceSize::Error(msg) => format!("Error: {msg}").red().to_string(),
     }
 }
 
@@ -266,7 +258,8 @@ mod tests {
     fn colour_helpers_preserve_text() {
         assert!(colour_device_state("Booted", 12).contains("Booted"));
         assert!(colour_device_state("Unavailable", 12).contains("Unavailable"));
-        assert!(colour_size_str("1.4G").contains("1.4G"));
+        assert!(colour_device_size(&DeviceSize::Bytes(2 * GIB)).contains("2.0G"));
+        assert!(colour_device_size(&DeviceSize::Missing).contains("Directory not found"));
         assert!(colour_runtime_size(8 * GIB, 8).contains("8.0G"));
     }
 }

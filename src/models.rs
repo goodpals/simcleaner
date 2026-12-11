@@ -47,6 +47,28 @@ impl Device {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceSize {
+    Bytes(u64),
+    Missing,
+    Error(String),
+}
+
+impl DeviceSize {
+    pub fn bytes(&self) -> Option<u64> {
+        match self {
+            DeviceSize::Bytes(b) => Some(*b),
+            DeviceSize::Missing | DeviceSize::Error(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceEntry {
+    pub device: Device,
+    pub size: DeviceSize,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawRuntime {

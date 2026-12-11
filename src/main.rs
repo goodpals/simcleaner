@@ -5,7 +5,7 @@ mod ui;
 
 use clap::Parser;
 use cli::Cli;
-use models::{Action, Device, Mode, Runtime};
+use models::{Action, Device, DeviceEntry, Mode, Runtime};
 use owo_colors::OwoColorize;
 use std::collections::HashSet;
 use std::error::Error;
@@ -21,7 +21,7 @@ fn main() {
 fn run() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
 
-    let mode = if cli.devices {
+    let mode = if cli.devices || cli.sort_by_size {
         Mode::Devices
     } else if cli.runtimes {
         Mode::Runtimes
@@ -33,27 +33,29 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
 
     match mode {
-        Mode::Devices => run_devices(),
+        Mode::Devices => run_devices(cli.sort_by_size),
         Mode::Runtimes => run_runtimes(),
     }
 }
 
-fn run_devices() -> Result<(), Box<dyn Error>> {
+fn run_devices(sort_by_size: bool) -> Result<(), Box<dyn Error>> {
     let devices_dir = simctl::devices_dir()?;
-    let mut devices = simctl::list_devices()?;
+    let mut entries = simctl::list_device_entries(&devices_dir, sort_by_size)?;
 
-    prune_unavailable_if_needed(&mut devices)?;
+    if prune_unavailable_entries(&entries)? {
+        entries = simctl::list_device_entries(&devices_dir, sort_by_size)?;
+    }
 
-    if devices.is_empty() {
+    if entries.is_empty() {
         println!("No simulator devices found.");
         return Ok(());
     }
 
-    let Some(selected) = ui::select_devices(&devices, &devices_dir)? else {
+    let Some(selected) = ui::select_devices(&entries)? else {
         return Ok(());
     };
 
-    ui::print_selected_devices(&devices, &selected);
+    ui::print_selected_devices(&entries, &selected);
 
     let action = ui::prompt_action(selected.len())?;
     if action == Action::Cancel {
@@ -61,7 +63,7 @@ fn run_devices() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    let (ready, shutdown_ok) = prepare_booted_devices(&devices, &selected)?;
+    let (ready, shutdown_ok) = prepare_booted_devices(&entries, &selected)?;
     if ready.is_empty() {
         println!("\nNo eligible devices to process.");
         return Ok(());
@@ -70,11 +72,11 @@ fn run_devices() -> Result<(), Box<dyn Error>> {
     let op_ok = match action {
         Action::Reset => {
             println!("\nErasing device data:");
-            erase_selected(&devices, &ready)
+            erase_selected(&entries, &ready)
         }
         Action::Delete => {
             println!("\nDeleting devices:");
-            delete_selected_devices(&devices, &ready)
+            delete_selected_devices(&entries, &ready)
         }
         Action::Cancel => unreachable!(),
     };
@@ -88,8 +90,8 @@ fn run_devices() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    let updated = simctl::list_devices()?;
-    ui::print_devices(&updated, &devices_dir);
+    let updated = simctl::list_device_entries(&devices_dir, sort_by_size)?;
+    ui::print_devices(&updated);
     Ok(())
 }
 
@@ -127,8 +129,8 @@ fn run_runtimes() -> Result<(), Box<dyn Error>> {
         println!("\n{}", "Finished with errors.".yellow());
     }
 
-    let mut devices = simctl::list_devices()?;
-    prune_unavailable_if_needed(&mut devices)?;
+    let devices = simctl::list_devices()?;
+    prune_unavailable_devices(&devices)?;
 
     println!("\nRemaining runtimes:\n");
     let updated = simctl::list_runtimes()?;
@@ -136,29 +138,38 @@ fn run_runtimes() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn prune_unavailable_if_needed(devices: &mut Vec<Device>) -> Result<(), Box<dyn Error>> {
-    let unavailable_count = devices.iter().filter(|d| !d.is_available).count();
+fn prune_unavailable_entries(entries: &[DeviceEntry]) -> Result<bool, Box<dyn Error>> {
+    let count = entries.iter().filter(|e| !e.device.is_available).count();
+    prune_unavailable_count(count)
+}
+
+fn prune_unavailable_devices(devices: &[Device]) -> Result<bool, Box<dyn Error>> {
+    let count = devices.iter().filter(|d| !d.is_available).count();
+    prune_unavailable_count(count)
+}
+
+fn prune_unavailable_count(unavailable_count: usize) -> Result<bool, Box<dyn Error>> {
     if unavailable_count > 0 && ui::prompt_prune_unavailable(unavailable_count)? {
         println!("\nPruning unavailable devices...");
         match simctl::delete_unavailable() {
             Ok(()) => {
                 println!("{}\n", "Unavailable devices pruned.".green());
-                *devices = simctl::list_devices()?;
+                return Ok(true);
             }
             Err(err) => eprintln!("  {} {}\n", "Error:".red(), err),
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn prepare_booted_devices(
-    devices: &[Device],
+    entries: &[DeviceEntry],
     selected: &[usize],
 ) -> Result<(Vec<usize>, bool), Box<dyn Error>> {
     let booted: Vec<usize> = selected
         .iter()
         .copied()
-        .filter(|&i| devices[i].is_booted())
+        .filter(|&i| entries[i].device.is_booted())
         .collect();
 
     if booted.is_empty() {
@@ -171,7 +182,7 @@ fn prepare_booted_devices(
     if ui::prompt_shutdown_booted(booted.len())? {
         println!("\nShutting down booted devices:");
         for index in booted {
-            let device = &devices[index];
+            let device = &entries[index].device;
             println!("  {} [{}]...", device.name, device.short_runtime());
             if let Err(err) = simctl::shutdown_device(&device.udid) {
                 eprintln!("    {} {}", "Error:".red(), err);
@@ -193,11 +204,11 @@ fn prepare_booted_devices(
     Ok((ready, all_ok))
 }
 
-fn erase_selected(devices: &[Device], targets: &[usize]) -> bool {
+fn erase_selected(entries: &[DeviceEntry], targets: &[usize]) -> bool {
     let mut all_ok = true;
 
     for &index in targets {
-        let device = &devices[index];
+        let device = &entries[index].device;
         if !device.is_available {
             eprintln!(
                 "  {} [{}]: {} unavailable device (delete it instead)",
@@ -219,11 +230,11 @@ fn erase_selected(devices: &[Device], targets: &[usize]) -> bool {
     all_ok
 }
 
-fn delete_selected_devices(devices: &[Device], targets: &[usize]) -> bool {
+fn delete_selected_devices(entries: &[DeviceEntry], targets: &[usize]) -> bool {
     let mut all_ok = true;
 
     for &index in targets {
-        let device = &devices[index];
+        let device = &entries[index].device;
         println!("  {} [{}]...", device.name, device.short_runtime());
         if let Err(err) = simctl::delete_device(&device.udid) {
             eprintln!("    {} {}", "Error:".red(), err);

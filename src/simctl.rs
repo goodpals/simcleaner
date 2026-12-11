@@ -1,4 +1,4 @@
-use crate::models::{Device, RawRuntime, Runtime, SimctlDevicesResponse};
+use crate::models::{Device, DeviceEntry, DeviceSize, RawRuntime, Runtime, SimctlDevicesResponse};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -39,23 +39,46 @@ pub fn delete_runtime(identifier: &str) -> Result<(), String> {
     run_simctl(&["runtime", "delete", identifier]).map(|_| ())
 }
 
-pub fn get_device_size(devices_dir: &Path, udid: &str) -> String {
-    let path = devices_dir.join(udid);
-    if !path.exists() {
-        return "Directory not found".to_string();
+pub fn list_device_entries(
+    devices_dir: &Path,
+    sort_by_size: bool,
+) -> Result<Vec<DeviceEntry>, Box<dyn Error>> {
+    let devices = list_devices()?;
+    let mut entries: Vec<DeviceEntry> = devices
+        .into_iter()
+        .map(|device| {
+            let size = get_device_size(devices_dir, &device.udid);
+            DeviceEntry { device, size }
+        })
+        .collect();
+
+    if sort_by_size {
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.size.bytes().unwrap_or(0)));
     }
 
-    let output = match Command::new("du").arg("-sh").arg(&path).output() {
+    Ok(entries)
+}
+
+pub fn get_device_size(devices_dir: &Path, udid: &str) -> DeviceSize {
+    let path = devices_dir.join(udid);
+    if !path.exists() {
+        return DeviceSize::Missing;
+    }
+
+    let output = match Command::new("du").arg("-sk").arg(&path).output() {
         Ok(out) => out,
-        Err(err) => return format!("Error: {err}"),
+        Err(err) => return DeviceSize::Error(err.to_string()),
     };
 
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
-        return format!("Error: {}", err.trim());
+        return DeviceSize::Error(err.trim().to_string());
     }
 
-    parse_du_output(&output.stdout)
+    match parse_du_kb(&output.stdout) {
+        Some(bytes) => DeviceSize::Bytes(bytes),
+        None => DeviceSize::Error("Unexpected du output".to_string()),
+    }
 }
 
 pub fn parse_devices_json(bytes: &[u8]) -> Result<Vec<Device>, serde_json::Error> {
@@ -101,12 +124,13 @@ pub fn parse_runtimes_json(bytes: &[u8]) -> Result<Vec<Runtime>, serde_json::Err
     Ok(runtimes)
 }
 
-pub fn parse_du_output(stdout: &[u8]) -> String {
+pub fn parse_du_kb(stdout: &[u8]) -> Option<u64> {
     String::from_utf8_lossy(stdout)
         .split_whitespace()
-        .next()
-        .unwrap_or("Unknown")
-        .to_string()
+        .next()?
+        .parse::<u64>()
+        .ok()
+        .map(|kb| kb.saturating_mul(1024))
 }
 
 fn run_simctl(args: &[&str]) -> Result<Vec<u8>, String> {
@@ -227,12 +251,13 @@ mod tests {
     }
 
     #[test]
-    fn parses_du_output_first_token() {
+    fn parses_du_kb_first_token() {
         assert_eq!(
-            parse_du_output(b" 1.2G\t/Users/alex/Library/Developer/CoreSimulator/Devices/ABC\n"),
-            "1.2G"
+            parse_du_kb(b" 17408\t/Users/alex/Library/Developer/CoreSimulator/Devices/ABC\n"),
+            Some(17408 * 1024)
         );
-        assert_eq!(parse_du_output(b"17M\tABC\n"), "17M");
-        assert_eq!(parse_du_output(b""), "Unknown");
+        assert_eq!(parse_du_kb(b"0\tABC\n"), Some(0));
+        assert_eq!(parse_du_kb(b""), None);
+        assert_eq!(parse_du_kb(b"bad\tABC\n"), None);
     }
 }
