@@ -20,6 +20,7 @@ You may need to trust the tap first, brew will explain how to do that.
 ```sh
 simcleaner            # Choose between Devices and Runtimes interactively
 simcleaner -d         # Jump straight to simulator devices (--devices)
+simcleaner -s         # Devices mode sorted largest-first (--sort-by-size)
 simcleaner -r         # Jump straight to simulator runtimes (--runtimes)
 simcleaner --help     # Show CLI options
 ```
