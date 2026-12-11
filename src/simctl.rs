@@ -1,4 +1,5 @@
-use crate::models::{Device, SimctlDevicesResponse};
+use crate::models::{Device, RawRuntime, Runtime, SimctlDevicesResponse};
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,6 +28,15 @@ pub fn shutdown_device(udid: &str) -> Result<(), String> {
 
 pub fn delete_unavailable() -> Result<(), String> {
     run_simctl(&["delete", "unavailable"]).map(|_| ())
+}
+
+pub fn list_runtimes() -> Result<Vec<Runtime>, Box<dyn Error>> {
+    let stdout = run_simctl(&["runtime", "list", "-j"])?;
+    Ok(parse_runtimes_json(&stdout)?)
+}
+
+pub fn delete_runtime(identifier: &str) -> Result<(), String> {
+    run_simctl(&["runtime", "delete", identifier]).map(|_| ())
 }
 
 pub fn get_device_size(devices_dir: &Path, udid: &str) -> String {
@@ -64,6 +74,31 @@ pub fn parse_devices_json(bytes: &[u8]) -> Result<Vec<Device>, serde_json::Error
         })
         .collect();
     Ok(devices)
+}
+
+pub fn parse_runtimes_json(bytes: &[u8]) -> Result<Vec<Runtime>, serde_json::Error> {
+    let parsed: BTreeMap<String, RawRuntime> = serde_json::from_slice(bytes)?;
+    let mut runtimes: Vec<Runtime> = parsed
+        .into_iter()
+        .map(|(key, raw)| Runtime {
+            identifier: if raw.identifier.is_empty() {
+                key
+            } else {
+                raw.identifier
+            },
+            build: raw.build,
+            version: raw.version,
+            platform_identifier: raw.platform_identifier,
+            runtime_identifier: raw.runtime_identifier,
+            state: raw.state,
+            size_bytes: raw.size_bytes,
+            deletable: raw.deletable,
+            last_used_at: raw.last_used_at,
+        })
+        .collect();
+
+    runtimes.sort_by_key(|rt| std::cmp::Reverse(rt.size_bytes));
+    Ok(runtimes)
 }
 
 pub fn parse_du_output(stdout: &[u8]) -> String {
@@ -144,6 +179,51 @@ mod tests {
     #[test]
     fn rejects_invalid_json() {
         assert!(parse_devices_json(b"not json").is_err());
+        assert!(parse_runtimes_json(b"not json").is_err());
+    }
+
+    #[test]
+    fn parses_valid_runtimes_json_sorted_by_size() {
+        let json = br#"{
+            "RT-SMALL": {
+                "build": "22A1",
+                "deletable": false,
+                "identifier": "RT-SMALL",
+                "platformIdentifier": "com.apple.platform.watchsimulator",
+                "sizeBytes": 2000000000,
+                "state": "Ready",
+                "version": "11.0"
+            },
+            "RT-BIG": {
+                "build": "22B2",
+                "deletable": true,
+                "lastUsedAt": "2026-10-01T12:00:00Z",
+                "platformIdentifier": "com.apple.platform.iphonesimulator",
+                "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.iOS-18-1",
+                "sizeBytes": 8000000000,
+                "state": "Ready",
+                "version": "18.1"
+            }
+        }"#;
+
+        let runtimes = parse_runtimes_json(json).unwrap();
+        assert_eq!(runtimes.len(), 2);
+
+        assert_eq!(runtimes[0].identifier, "RT-BIG");
+        assert_eq!(runtimes[0].display_name(), "iOS 18.1");
+        assert_eq!(runtimes[0].last_used_date(), "2026-10-01");
+        assert!(runtimes[0].deletable);
+
+        assert_eq!(runtimes[1].identifier, "RT-SMALL");
+        assert_eq!(runtimes[1].display_name(), "watchOS 11.0");
+        assert_eq!(runtimes[1].last_used_date(), "never");
+        assert!(!runtimes[1].deletable);
+    }
+
+    #[test]
+    fn parses_empty_runtimes_map() {
+        let runtimes = parse_runtimes_json(br#"{}"#).unwrap();
+        assert!(runtimes.is_empty());
     }
 
     #[test]
