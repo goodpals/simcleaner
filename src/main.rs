@@ -5,7 +5,7 @@ mod ui;
 
 use clap::Parser;
 use cli::Cli;
-use models::{Action, Device, DeviceEntry, Mode, Runtime};
+use models::{Action, Device, DeviceEntry, Mode, Runtime, format_bytes};
 use owo_colors::OwoColorize;
 use std::collections::HashSet;
 use std::error::Error;
@@ -69,6 +69,7 @@ fn run_devices(sort_by_size: bool) -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    let before_total = total_device_bytes(&entries);
     let op_ok = match action {
         Action::Reset => {
             println!("\nErasing device data:");
@@ -81,16 +82,20 @@ fn run_devices(sort_by_size: bool) -> Result<(), Box<dyn Error>> {
         Action::Cancel => unreachable!(),
     };
 
-    if shutdown_ok && op_ok {
-        println!("\n{}\nNew devices state:\n", "Device data cleared.".green());
-    } else {
-        println!(
-            "\n{}\nNew devices state:\n",
-            "Finished with errors.".yellow()
-        );
-    }
-
     let updated = simctl::list_device_entries(&devices_dir, sort_by_size)?;
+    let reclaimed = before_total.saturating_sub(total_device_bytes(&updated));
+    let status = if shutdown_ok && op_ok {
+        "Device data cleared.".green().to_string()
+    } else {
+        "Finished with errors.".yellow().to_string()
+    };
+
+    println!(
+        "\n{status} ({}: {})\nNew devices state:\n",
+        "reclaimed".bold(),
+        format_bytes(reclaimed).yellow().bold()
+    );
+
     ui::print_devices(&updated);
     Ok(())
 }
@@ -121,13 +126,18 @@ fn run_runtimes() -> Result<(), Box<dyn Error>> {
     }
 
     println!("\nDeleting runtimes:");
-    let all_ok = delete_selected_runtimes(&deletable, &selected);
-
-    if all_ok {
-        println!("\n{}", "Runtimes deleted.".green());
+    let (reclaimed, all_ok) = delete_selected_runtimes(&deletable, &selected);
+    let status = if all_ok {
+        "Runtimes deleted.".green().to_string()
     } else {
-        println!("\n{}", "Finished with errors.".yellow());
-    }
+        "Finished with errors.".yellow().to_string()
+    };
+
+    println!(
+        "\n{status} ({}: {})",
+        "reclaimed".bold(),
+        format_bytes(reclaimed).yellow().bold()
+    );
 
     let devices = simctl::list_devices()?;
     prune_unavailable_devices(&devices)?;
@@ -245,17 +255,25 @@ fn delete_selected_devices(entries: &[DeviceEntry], targets: &[usize]) -> bool {
     all_ok
 }
 
-fn delete_selected_runtimes(runtimes: &[Runtime], targets: &[usize]) -> bool {
+fn total_device_bytes(entries: &[DeviceEntry]) -> u64 {
+    entries.iter().filter_map(|e| e.size.bytes()).sum()
+}
+
+fn delete_selected_runtimes(runtimes: &[Runtime], targets: &[usize]) -> (u64, bool) {
+    let mut reclaimed = 0;
     let mut all_ok = true;
 
     for &index in targets {
         let rt = &runtimes[index];
         println!("  {} ({})...", rt.display_name(), rt.build);
-        if let Err(err) = simctl::delete_runtime(&rt.identifier) {
-            eprintln!("    {} {}", "Error:".red(), err);
-            all_ok = false;
+        match simctl::delete_runtime(&rt.identifier) {
+            Ok(()) => reclaimed += rt.size_bytes,
+            Err(err) => {
+                eprintln!("    {} {}", "Error:".red(), err);
+                all_ok = false;
+            }
         }
     }
 
-    all_ok
+    (reclaimed, all_ok)
 }

@@ -38,17 +38,25 @@ pub fn select_devices(entries: &[DeviceEntry]) -> Result<Option<Vec<usize>>, Box
 }
 
 pub fn print_selected_devices(entries: &[DeviceEntry], selected: &[usize]) {
+    let mut total_bytes = 0;
     println!("\nSelected {} device(s):", selected.len());
     for &index in selected {
-        let device = &entries[index].device;
+        let entry = &entries[index];
+        let device = &entry.device;
+        total_bytes += entry.size.bytes().unwrap_or(0);
         println!(
-            "  • {:<30} {} {}",
+            "  • {:<30} {} {} {}",
             device.name,
             format!("{:<15}", device.short_runtime()).cyan(),
             colour_device_state(device.display_state(), 12),
+            colour_device_size(&entry.size),
         );
     }
-    println!();
+    println!(
+        "{} {}\n",
+        "Total selected:".bold(),
+        format_bytes(total_bytes).yellow().bold()
+    );
 }
 
 pub fn prompt_action(count: usize) -> Result<Action, Box<dyn Error>> {
