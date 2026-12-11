@@ -1,7 +1,10 @@
+mod cli;
 mod models;
 mod simctl;
 mod ui;
 
+use clap::Parser;
+use cli::Cli;
 use models::{Action, Device};
 use owo_colors::OwoColorize;
 use std::collections::HashSet;
@@ -16,6 +19,7 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    let _cli = Cli::parse();
     let devices_dir = simctl::devices_dir()?;
     let mut devices = simctl::list_devices()?;
 
