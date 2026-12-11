@@ -57,7 +57,7 @@ fn run_devices() -> Result<(), Box<dyn Error>> {
 
     let action = ui::prompt_action(selected.len())?;
     if action == Action::Cancel {
-        println!("Cancelled.");
+        println!("{}", "Cancelled.".dimmed());
         return Ok(());
     }
 
@@ -80,9 +80,12 @@ fn run_devices() -> Result<(), Box<dyn Error>> {
     };
 
     if shutdown_ok && op_ok {
-        println!("\nDevice data cleared.\nNew devices state:\n");
+        println!("\n{}\nNew devices state:\n", "Device data cleared.".green());
     } else {
-        println!("\nFinished with errors.\nNew devices state:\n");
+        println!(
+            "\n{}\nNew devices state:\n",
+            "Finished with errors.".yellow()
+        );
     }
 
     let updated = simctl::list_devices()?;
@@ -111,7 +114,7 @@ fn run_runtimes() -> Result<(), Box<dyn Error>> {
 
     let total_bytes = ui::print_selected_runtimes(&deletable, &selected);
     if !ui::prompt_delete_runtimes(selected.len(), total_bytes)? {
-        println!("Cancelled.");
+        println!("{}", "Cancelled.".dimmed());
         return Ok(());
     }
 
@@ -119,9 +122,9 @@ fn run_runtimes() -> Result<(), Box<dyn Error>> {
     let all_ok = delete_selected_runtimes(&deletable, &selected);
 
     if all_ok {
-        println!("\nRuntimes deleted.");
+        println!("\n{}", "Runtimes deleted.".green());
     } else {
-        println!("\nFinished with errors.");
+        println!("\n{}", "Finished with errors.".yellow());
     }
 
     let mut devices = simctl::list_devices()?;
@@ -139,7 +142,7 @@ fn prune_unavailable_if_needed(devices: &mut Vec<Device>) -> Result<(), Box<dyn 
         println!("\nPruning unavailable devices...");
         match simctl::delete_unavailable() {
             Ok(()) => {
-                println!("Unavailable devices pruned.\n");
+                println!("{}\n", "Unavailable devices pruned.".green());
                 *devices = simctl::list_devices()?;
             }
             Err(err) => eprintln!("  {} {}\n", "Error:".red(), err),
