@@ -1,76 +1,88 @@
 # Simulator Cleaner
 
-This may be useful for developers who wish to without making many terminal requests either permanently delete or reset to their default settings multiple simulators at once.  
+Interactive CLI for bulk-cleaning, resetting, or deleting Xcode iOS/watchOS/tvOS Simulator **devices** and **runtimes**.
 
-There is also a Ruby implementation [here](https://github.com/CallumBeaney/simulator-cleaner).
+This is basically a wrapper around `xcrun simctl` that makes it easier to use. We made this because it's a pain in the arse to use that thing especially if you're doing this frequently. As soon as an ios simulator image is booted, it consumes a ton of disk space, and it's hard to keep track of them and know what's taking up space.  
 
+Originally loosely based on Callum's ruby implementation [here](https://github.com/CallumBeaney/simulator-cleaner).
 
-## What problem this script solves
+## Installation
 
-When a new Simulator device is created, its default data is stored in a `CoreSimulator/Devices/` subdirectory. When this new device is opened for the first time, an extra 400MB - 1.5GB data is created. As different applications are tested, each device directory grows. If you remove or clear this data folder, the device becomes unopenable from Simulator's `File > Open Simulator` menu.  
-
-The solution is to copy the chosen device type's signature data, delete the device completely, and then use that signature data to create a new device. Doing this manually is tedious.   
-
-
-
-## Working walkthrough
-
-__Scenario__: You want to delete your `iPhone Xʀ` and your `iPhone 13 mini` Simulators, permanently.  
-To do this, you would follow the following steps, and the terminal would look like this:  
-
+Either clone it and install however you like, or use our [homebrew tap](https://github.com/goodpals/homebrew-goodpals):  
 ```
-[user]$ simcleaner 
-  [x] iPhone Xʀ                      iOS-18-0        Shutdown   1.1G
-> [x] iPhone 13 mini                 iOS-18-0        Shutdown   2.8G	
-  [ ] iPhone 16 Pro Max              iOS-18-0        Shutdown   17M	
-  [ ] iPhone SE (3rd generation)     iOS-18-1        Shutdown   17M	
-  [ ] iPhone 16 Pro Max              iOS-18-1        Shutdown   290M	
-  [ ] iPad Air 13-inch (M2)          iOS-18-1        Shutdown   17M
+brew install goodpals/goodpals/simcleaner
+```
 
-Deleting device data:
-  iPhone Xʀ [iOS-18-0]...
-  iPhone 13 mini [iOS-18-0]...
-Would you like to recreate these devices?
-This will restore them to their default state. [y/n] no
+You may need to trust the tap first, brew will explain how to do that.  
 
-Device data cleared. 
+## Usage
+
+```sh
+simcleaner            # Choose between Devices and Runtimes interactively
+simcleaner -d         # Jump straight to simulator devices (--devices)
+simcleaner -r         # Jump straight to simulator runtimes (--runtimes)
+simcleaner --help     # Show CLI options
+```
+
+### Cleaning simulator runtimes (`simcleaner -r`)
+
+```text
+$ simcleaner -r
+? [↑↓] navigate, [space] un/select, [enter] submit, [q] quit ›
+> [x] iOS 26.5         23F77      Ready    7.9G     last used: 2026-10-30
+  [ ] iOS 27.0         24A434     Ready    7.5G     last used: 2026-12-11
+  [x] watchOS 26.5     23T570     Ready    3.7G     last used: never
+  [ ] watchOS 27.0     24R362     Ready    3.6G     last used: never
+
+Selected 2 runtime(s):
+  • iOS 26.5         23F77      7.9G
+  • watchOS 26.5     23T570     3.7G
+Total space to reclaim: 11.6G
+
+? Permanently delete 2 runtime(s) (11.6G)? (y/N) › yes
+
+Deleting runtimes:
+  iOS 26.5 (23F77)...
+  watchOS 26.5 (23T570)...
+
+Runtimes deleted.
+
+Remaining runtimes:
+
+iOS 27.0         24A434     Ready    7.5G
+watchOS 27.0     24R362     Ready    3.6G
+```
+
+### Resetting or deleting simulator devices (`simcleaner -d`)
+
+```text
+$ simcleaner -d
+? [↑↓] navigate, [space] un/select, [enter] submit, [q] quit ›
+  [ ] iPhone 18 Pro                  iOS-27-0        Shutdown     17M
+> [x] iPhone 18 Pro Max              iOS-27-0        Shutdown     1.4G
+  [x] iPhone 17e                     iOS-27-0        Shutdown     420M
+  [ ] iPhone Air                     iOS-27-0        Shutdown     17M
+  [ ] iPhone 17                      iOS-27-0        Shutdown     17M
+
+Selected 2 device(s):
+  • iPhone 18 Pro Max              iOS-27-0        Shutdown
+  • iPhone 17e                     iOS-27-0        Shutdown
+
+? Action for 2 selected device(s) ›
+> Reset to default (erase)
+  Delete permanently
+  Cancel
+
+Erasing device data:
+  iPhone 18 Pro Max [iOS-27-0]...
+  iPhone 17e [iOS-27-0]...
+
+Device data cleared.
 New devices state:
 
-iPhone 16 Pro Max              iOS-18-0   17M	
-iPhone SE (3rd generation)     iOS-18-1   17M	
-iPhone 16 Pro Max              iOS-18-1   290M	
-iPad Air 13-inch (M2)          iOS-18-1   17M	
-[user]$ 
-
+iPhone 18 Pro                  iOS-27-0        Shutdown     17M
+iPhone 18 Pro Max              iOS-27-0        Shutdown     17M
+iPhone 17e                     iOS-27-0        Shutdown     17M
+iPhone Air                     iOS-27-0        Shutdown     17M
+iPhone 17                      iOS-27-0        Shutdown     17M
 ```
-
-The devices would then be removed, and would no longer appear in Simulator's `File > Open Simulator > iOS 18.0` menu.    
-  
-__Scenario__: you now wish to clear the `iPhone 16 Pro Max` of its 290 MB of data, and restore it to its default state:
-
-```
-[user]$ simcleaner
-  [ ] iPhone 16 Pro Max              iOS-18-0        Shutdown   17M	
-  [ ] iPhone SE (3rd generation)     iOS-18-1        Shutdown   17M	
-> [x] iPhone 16 Pro Max              iOS-18-1        Shutdown   290M	
-  [ ] iPad Air 13-inch (M2)          iOS-18-1        Shutdown   17M
-
-Deleting device data:
-  iPhone 16 Pro Max [iOS-18-1]...
-Would you like to recreate these devices?
-This will restore them to their default state. [y/n] 
-
-yes
-Recreating following devices:
-  iPhone 16 Pro Max [iOS-18-1]...
-Device data cleared. 
-New devices state:
-
-iPhone 16 Pro Max              iOS-18-0   17M	
-iPhone SE (3rd generation)     iOS-18-1   17M	
-iPhone 16 Pro Max              iOS-18-1   17M
-iPad Air 13-inch (M2)          iOS-18-1   17M	
-```
-  
-
-The device has been reduced in size to the default 17MB, but still appears in and is openable from Simulator's `File > Open Simulator > iOS 18.0` menu.
